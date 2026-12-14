@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>API contract · Pay-later case study</title>
+<meta name="description" content="Case study by Vikram Thalithaje: pay-later for move-in costs in a rental app, from problem to requirements, process, systems, API contract and prototype.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800&display=swap">
+<link rel="stylesheet" href="case.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/swagger-ui-dist@5.17.14/swagger-ui.css">
+<style>#swagger{background:#fff;color:#171d26;border:1px solid var(--line);border-radius:12px;padding:4px 8px;margin:14px 0}#swagger .swagger-ui .topbar{display:none}#swagger .swagger-ui .info{margin:20px 0}#swagger .swagger-ui .scheme-container{box-shadow:none;padding:10px 0}</style>
+</head>
+<body data-step="api.html">
+<header class="top"><div class="in">
+  <div class="title">Pay-later for move-in costs <span>· case study</span></div>
+  <nav class="steps" aria-label="Case study steps"></nav>
+</div></header>
+<main class="wide">
+
+<div class="prose">
+<div class="kicker">Step 5 of 8 · API contract</div>
+<h1>The contract between the rental app and the lender</h1>
+<p class="lede">The systems page decided where the boundary sits. This page defines exactly what crosses it: the
+endpoints, the fields, the errors and the events. It is a real OpenAPI 3 file, shown below in Swagger UI, with a
+Postman collection to match.</p>
+<div class="row">
+  <a class="btn" href="openapi.yaml" download>Download openapi.yaml</a>
+  <a class="btn quiet" href="jaga-pay.postman_collection.json" download>Download Postman collection</a>
+</div>
+
+<h2>Decisions about the contract</h2>
+<div class="decision">
+  <h3>Designed around what the tenant does, not around the database</h3>
+  <p class="why">The endpoints follow the user stories: apply, accept, move a payment, pay off, record a refund.
+  Kodu never sets a balance or edits a schedule directly. It asks for an action, and the lender applies its own rules.
+  That keeps the rules in one place (R-1 to R-10), so the app can't drift out of sync with them.</p>
+</div>
+<div class="decision">
+  <h3>Money as whole cents, always with a currency</h3>
+  <p class="why"><code>{"value": 138000, "currency": "EUR"}</code> rather than <code>1380.00</code>. Decimals in JSON get
+  turned into floating-point numbers by many clients, and then €0.01 goes missing in a rounding step. Cents can't be
+  misread.</p>
+</div>
+<div class="decision">
+  <h3>The partner learns the outcome, not the reasons</h3>
+  <p class="why">The application response says <code>full</code>, <code>lower</code> or <code>declined</code>, with the
+  monthly limit. It never returns credit records or the scores behind them. That is requirement NFR-4, built into the
+  contract so it can't be skipped later.</p>
+</div>
+<div class="decision">
+  <h3>Errors you can act on</h3>
+  <p class="why">Errors follow the standard problem format (RFC 9457) with a stable <code>code</code>, for example
+  <code>date_move_already_used</code> or <code>offer_expired</code>. Kodu can show the right message without parsing
+  English text. A <code>503</code> from the application endpoint always means "no offer made", never "maybe approved".</p>
+</div>
+
+<h2>Endpoints at a glance</h2>
+<div class="tbl"><table>
+<tr><th>Call</th><th>What it does</th><th>Story</th></tr>
+<tr><td><code>POST /applications</code></td><td>Runs the affordability check and returns offers straight away</td><td>US-2, US-3</td></tr>
+<tr><td><code>GET /applications/{id}</code></td><td>Reads an application and its offers</td><td>US-3</td></tr>
+<tr><td><code>POST /applications/{id}/accept</code></td><td>Accepts an offer and starts Smart-ID signing</td><td>US-4</td></tr>
+<tr><td><code>GET /plans/{id}</code></td><td>Plan, payments, payout status and history</td><td>US-5</td></tr>
+<tr><td><code>POST /plans/{id}/payments/{pid}/reschedule</code></td><td>Moves a failed payment by 10 days, once per plan</td><td>US-6</td></tr>
+<tr><td><code>GET /plans/{id}/payoff-quote</code></td><td>Payoff amount today and the interest skipped</td><td>US-7</td></tr>
+<tr><td><code>POST /plans/{id}/payoff</code></td><td>Pays the plan off early</td><td>US-7</td></tr>
+<tr><td><code>POST /plans/{id}/adjustments</code></td><td>Records a partner refund and recalculates</td><td>US-8</td></tr>
+</table></div>
+
+<h2>Events sent back to the rental app</h2>
+<p>Anything that happens later (money moving, a date passing) comes back as a webhook. Each one is signed with
+HMAC-SHA256 so Kodu can check it really came from the lender, and may arrive more than once, so Kodu ignores ids it
+has already seen.</p>
+<div class="tbl"><table>
+<tr><th>Event</th><th>When</th><th>What Kodu does</th></tr>
+<tr><td><code>plan.activated</code></td><td>Tenant signed and any upfront part is paid</td><td>Shows the plan under Payments</td></tr>
+<tr><td><code>payout.completed</code></td><td>Landlord received the money</td><td>Marks deposit and first rent as paid</td></tr>
+<tr><td><code>payout.failed</code></td><td>Landlord's bank rejected the transfer</td><td>Alerts support. Tenant sees no change.</td></tr>
+<tr><td><code>payment.failed</code></td><td>A monthly payment didn't go through</td><td>Shows "Pay now" and, if unused, "Move the date"</td></tr>
+<tr><td><code>payment.succeeded</code>, <code>payment.rescheduled</code>, <code>plan.adjusted</code>, <code>plan.paid_off</code></td><td>Plan changed</td><td>Refreshes the plan and adds a line to its history</td></tr>
+</table></div>
+
+<h2>The full contract</h2>
+<p>Expand any endpoint to see its fields, examples and error responses. "Try it out" is switched off because there is
+no live server behind this case study. To call it for real, import the Postman collection and point it at a mock
+server.</p>
+</div>
+<div id="swagger"></div>
+<script src="https://cdn.jsdelivr.net/npm/swagger-ui-dist@5.17.14/swagger-ui-bundle.js"></script>
+<script>
+  window.addEventListener("load", function () {
+    if (!window.SwaggerUIBundle) return;
+    SwaggerUIBundle({ url: "openapi.yaml", dom_id: "#swagger", deepLinking: false, docExpansion: "list",
+      defaultModelsExpandDepth: 0, supportedSubmitMethods: [] });
+  });
+</script>
+</main>
+<nav class="pager" aria-label="Previous and next step"></nav>
+<footer>Self-initiated case study by Vikram Thalithaje · <a href="https://vikramt.com">vikramt.com</a><br>Kodu, Jaga Pay, the people and the prices are made up. No real bank or company is involved.</footer>
+<script src="case.js"></script>
+</body>
+</html>

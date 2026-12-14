@@ -1,0 +1,404 @@
+openapi: 3.0.3
+info:
+  title: Jaga Pay Partner API
+  version: 1.0.0
+  description: |
+    Partner API that a rental app (Kodu) uses to offer pay-later for move-in costs.
+    Part of a self-initiated case study by Vikram Thalithaje. Jaga Pay and Kodu are made up,
+    and there is no live server behind this contract.
+
+    Conventions:
+    - Money is always an integer number of cents plus an ISO 4217 currency.
+    - Dates are ISO 8601 calendar dates in Europe/Tallinn.
+    - Every POST that creates or changes money state requires an Idempotency-Key header.
+    - Errors use application/problem+json (RFC 9457).
+servers:
+  - url: https://api.jagapay.example/partner/v1
+    description: Example only, not a live server
+security:
+  - partnerAuth: [plans:write, plans:read]
+tags:
+  - name: Applications
+    description: Affordability check, offers and signing
+  - name: Plans
+    description: Active plans and changes to them
+paths:
+  /applications:
+    post:
+      tags: [Applications]
+      summary: Apply and get an offer
+      description: |
+        Runs the affordability check and returns an offer straight away, because the tenant is waiting on screen.
+        Nothing is created for the tenant until an offer is accepted.
+      operationId: createApplication
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ApplicationRequest' }
+            example:
+              externalReference: lease_7f3a91
+              purpose: move_in
+              amount: { value: 138000, currency: EUR }
+              payoutDate: '2026-11-25'
+              term: p6
+              applicant:
+                nationalId: '49001010000'
+                email: tenant@example.com
+                phone: '+37255500000'
+                monthlyIncomeBand: '1000-1800'
+                monthlyDebtBand: none
+                monthlyRent: { value: 69000, currency: EUR }
+              payee:
+                name: Mart K.
+                iban: EE382200221020145685
+      responses:
+        '201':
+          description: Decision made
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Application' }
+              example:
+                id: app_01HF8Z
+                status: offered
+                decision: { outcome: full, monthlyLimit: { value: 24850, currency: EUR }, ruleVersion: affordability-v1 }
+                offers:
+                  - id: off_p6_full
+                    term: p6
+                    amount: { value: 138000, currency: EUR }
+                    upfront: { value: 0, currency: EUR }
+                    annualRate: 14.0
+                    apr: 14.9
+                    totalRepayable: { value: 143689, currency: EUR }
+                    expiresAt: '2026-11-22T23:59:59+02:00'
+                    schedule:
+                      - { dueDate: '2026-12-25', amount: { value: 23948, currency: EUR } }
+                      - { dueDate: '2027-01-25', amount: { value: 23948, currency: EUR } }
+                      - { dueDate: '2027-02-25', amount: { value: 23948, currency: EUR } }
+                      - { dueDate: '2027-03-25', amount: { value: 23948, currency: EUR } }
+                      - { dueDate: '2027-04-25', amount: { value: 23948, currency: EUR } }
+                      - { dueDate: '2027-05-25', amount: { value: 23949, currency: EUR } }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+        '503':
+          description: Credit data unavailable. No offer is made; the partner may retry later.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+  /applications/{applicationId}:
+    get:
+      tags: [Applications]
+      summary: Get an application and its offers
+      operationId: getApplication
+      security:
+        - partnerAuth: [plans:read]
+      parameters:
+        - $ref: '#/components/parameters/ApplicationId'
+      responses:
+        '200':
+          description: The application
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Application' }
+        '404': { $ref: '#/components/responses/Problem' }
+  /applications/{applicationId}/accept:
+    post:
+      tags: [Applications]
+      summary: Accept an offer and start signing
+      description: |
+        Starts a Smart-ID, Mobile-ID or ID-card signing session. The plan becomes active once the tenant signs,
+        and the landlord payout is scheduled for the payout date (after any upfront part is paid).
+      operationId: acceptOffer
+      parameters:
+        - $ref: '#/components/parameters/ApplicationId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [offerId, signingMethod]
+              properties:
+                offerId: { type: string, example: off_p6_full }
+                signingMethod: { type: string, enum: [smart_id, mobile_id, id_card] }
+      responses:
+        '202':
+          description: Signing started. Poll the application or wait for the plan.activated webhook.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  signingSessionId: { type: string, example: sig_93KD }
+                  verificationCode: { type: string, description: Code the tenant compares on their phone, example: '4821' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '410':
+          description: Offer expired. Run a new application.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+  /plans/{planId}:
+    get:
+      tags: [Plans]
+      summary: Get a plan with its payments and history
+      operationId: getPlan
+      security:
+        - partnerAuth: [plans:read]
+      parameters:
+        - $ref: '#/components/parameters/PlanId'
+      responses:
+        '200':
+          description: The plan
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Plan' }
+        '404': { $ref: '#/components/responses/Problem' }
+  /plans/{planId}/payments/{paymentId}/reschedule:
+    post:
+      tags: [Plans]
+      summary: Move a failed payment by 10 days (once per plan)
+      operationId: reschedulePayment
+      parameters:
+        - $ref: '#/components/parameters/PlanId'
+        - name: paymentId
+          in: path
+          required: true
+          schema: { type: string }
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: Payment moved, no fee
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Plan' }
+        '409':
+          description: A date move was already used on this plan, or the payment is not in a failed state.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+  /plans/{planId}/payoff-quote:
+    get:
+      tags: [Plans]
+      summary: How much it costs to pay off today
+      operationId: getPayoffQuote
+      security:
+        - partnerAuth: [plans:read]
+      parameters:
+        - $ref: '#/components/parameters/PlanId'
+      responses:
+        '200':
+          description: Remaining principal and the interest the tenant would skip
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  payoffAmount: { $ref: '#/components/schemas/Money' }
+                  interestSkipped: { $ref: '#/components/schemas/Money' }
+                  validUntil: { type: string, format: date-time }
+  /plans/{planId}/payoff:
+    post:
+      tags: [Plans]
+      summary: Pay off the plan early
+      operationId: payOffPlan
+      parameters:
+        - $ref: '#/components/parameters/PlanId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: All open payments closed
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Plan' }
+  /plans/{planId}/adjustments:
+    post:
+      tags: [Plans]
+      summary: Record a partner refund
+      description: |
+        Spreads the refund equally over the open payments, leftover cents on the first one.
+        If the refund is more than what is left, open payments are cancelled and the difference goes back to the tenant.
+      operationId: createAdjustment
+      parameters:
+        - $ref: '#/components/parameters/PlanId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [type, amount, reason]
+              properties:
+                type: { type: string, enum: [refund] }
+                amount: { $ref: '#/components/schemas/Money' }
+                reason: { type: string, example: Item not moved }
+            example: { type: refund, amount: { value: 6000, currency: EUR }, reason: Item not moved }
+      responses:
+        '200':
+          description: Plan recalculated
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Plan' }
+        '422': { $ref: '#/components/responses/Problem' }
+components:
+  securitySchemes:
+    partnerAuth:
+      type: oauth2
+      description: OAuth 2.0 client credentials. Each partner gets its own client and only the scopes it needs.
+      flows:
+        clientCredentials:
+          tokenUrl: https://auth.jagapay.example/oauth2/token
+          scopes:
+            plans:read: Read applications and plans
+            plans:write: Create applications and change plans
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: Unique per intended action. Repeating a request with the same key returns the first result.
+      schema: { type: string, format: uuid }
+    ApplicationId:
+      name: applicationId
+      in: path
+      required: true
+      schema: { type: string }
+    PlanId:
+      name: planId
+      in: path
+      required: true
+      schema: { type: string }
+  responses:
+    Problem:
+      description: Error
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+  schemas:
+    Money:
+      type: object
+      required: [value, currency]
+      properties:
+        value: { type: integer, description: Amount in cents, example: 138000 }
+        currency: { type: string, enum: [EUR] }
+    ApplicationRequest:
+      type: object
+      required: [externalReference, purpose, amount, payoutDate, term, applicant, payee]
+      properties:
+        externalReference: { type: string, description: "The partner's own reference, here the lease id" }
+        purpose: { type: string, enum: [move_in, movers] }
+        amount: { $ref: '#/components/schemas/Money' }
+        payoutDate: { type: string, format: date }
+        term: { type: string, enum: [p3, p6] }
+        applicant:
+          type: object
+          required: [nationalId, email, monthlyIncomeBand, monthlyDebtBand, monthlyRent]
+          properties:
+            nationalId: { type: string, description: Estonian personal identification code, pattern: '^[1-6][0-9]{10}$' }
+            email: { type: string, format: email }
+            phone: { type: string, description: E.164 format }
+            monthlyIncomeBand: { type: string, enum: ['0-1000', '1000-1800', '1800-3000', '3000+'] }
+            monthlyDebtBand: { type: string, enum: [none, '0-200', '200-500', '500+'] }
+            monthlyRent: { $ref: '#/components/schemas/Money' }
+        payee:
+          type: object
+          required: [name, iban]
+          properties:
+            name: { type: string }
+            iban: { type: string, pattern: '^[A-Z]{2}[0-9]{2}[A-Z0-9]{11,30}$' }
+    Offer:
+      type: object
+      properties:
+        id: { type: string }
+        term: { type: string, enum: [p3, p6] }
+        amount: { $ref: '#/components/schemas/Money' }
+        upfront: { $ref: '#/components/schemas/Money' }
+        annualRate: { type: number, example: 14.0 }
+        apr: { type: number, example: 14.9 }
+        totalRepayable: { $ref: '#/components/schemas/Money' }
+        expiresAt: { type: string, format: date-time }
+        suggestedTerm: { type: string, enum: [p3, p6], nullable: true, description: Set when the other term would cover the full amount }
+        schedule:
+          type: array
+          items:
+            type: object
+            properties:
+              dueDate: { type: string, format: date }
+              amount: { $ref: '#/components/schemas/Money' }
+    Application:
+      type: object
+      properties:
+        id: { type: string }
+        status: { type: string, enum: [offered, declined, signing, accepted, expired] }
+        decision:
+          type: object
+          description: Only the outcome and limit are shared with the partner, never the credit data behind it.
+          properties:
+            outcome: { type: string, enum: [full, lower, declined] }
+            monthlyLimit: { $ref: '#/components/schemas/Money' }
+            ruleVersion: { type: string }
+        offers:
+          type: array
+          items: { $ref: '#/components/schemas/Offer' }
+        planId: { type: string, nullable: true }
+    Payment:
+      type: object
+      properties:
+        id: { type: string }
+        dueDate: { type: string, format: date }
+        amount: { $ref: '#/components/schemas/Money' }
+        principal: { $ref: '#/components/schemas/Money' }
+        interest: { $ref: '#/components/schemas/Money' }
+        status: { type: string, enum: [upcoming, paid, failed, paid_early, cancelled] }
+        fee: { $ref: '#/components/schemas/Money' }
+    Plan:
+      type: object
+      properties:
+        id: { type: string }
+        applicationId: { type: string }
+        externalReference: { type: string }
+        status: { type: string, enum: [pending_upfront, active, paid_off, cancelled, in_collections] }
+        term: { type: string, enum: [p3, p6] }
+        dateMoveUsed: { type: boolean }
+        payout:
+          type: object
+          properties:
+            amount: { $ref: '#/components/schemas/Money' }
+            date: { type: string, format: date }
+            status: { type: string, enum: [scheduled, completed, failed] }
+        payments:
+          type: array
+          items: { $ref: '#/components/schemas/Payment' }
+        history:
+          type: array
+          items:
+            type: object
+            properties:
+              at: { type: string, format: date-time }
+              event: { type: string, example: payment.rescheduled }
+              detail: { type: string }
+    Problem:
+      type: object
+      properties:
+        type: { type: string, format: uri }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+        code: { type: string, example: date_move_already_used }
+    WebhookEvent:
+      type: object
+      description: |
+        Sent to the partner's webhook URL, signed with HMAC-SHA256 in the Jaga-Signature header.
+        Delivery is retried with backoff; events can arrive more than once, so partners deduplicate on id.
+      properties:
+        id: { type: string }
+        type: { type: string, enum: [plan.activated, payout.completed, payout.failed, payment.succeeded, payment.failed, payment.rescheduled, plan.adjusted, plan.paid_off] }
+        createdAt: { type: string, format: date-time }
+        planId: { type: string }
+        externalReference: { type: string }
+        data: { type: object }

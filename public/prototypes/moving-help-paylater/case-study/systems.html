@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Systems · Pay-later case study</title>
+<meta name="description" content="Case study by Vikram Thalithaje: pay-later for move-in costs in a rental app, from problem to requirements, process, systems, API contract and prototype.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800&display=swap">
+<link rel="stylesheet" href="case.css">
+</head>
+<body data-step="systems.html">
+<header class="top"><div class="in">
+  <div class="title">Pay-later for move-in costs <span>· case study</span></div>
+  <nav class="steps" aria-label="Case study steps"></nav>
+</div></header>
+<main class="wide">
+
+<div class="prose">
+<div class="kicker">Step 4 of 8 · Systems and integrations</div>
+<h1>The systems behind the screens</h1>
+<p class="lede">Every arrow that crossed a lane in the process flow needs a system on each end. This step maps which
+services are involved, what each one owns, and how they talk to each other.</p>
+<p>I split the lender side into small services by what they are responsible for, not by screen. The question behind
+each split: <b>if this one is down, what still works, and what must stop?</b></p>
+</div>
+
+<h2>Service map</h2>
+<div class="diagram"><pre class="mermaid">
+flowchart LR
+  subgraph KODU["Rental app (Kodu)"]
+    direction TB
+    APP["Kodu mobile and web app"]
+    LEASE["Lease service<br/><small>leases, parties, amounts due</small>"]
+  end
+  subgraph JAGA["Lender (Jaga Pay)"]
+    direction TB
+    GW["Partner API<br/><small>auth, rate limits, idempotency</small>"]
+    APPL["Application service<br/><small>applications and offers</small>"]
+    DEC["Decision service<br/><small>affordability rules, versioned</small>"]
+    PLAN["Plan service<br/><small>schedules, changes, history</small>"]
+    LEDGER["Core banking ledger<br/><small>loan accounts, balances</small>"]
+    PAY["Payments service<br/><small>payouts and collections</small>"]
+    NOTIF["Notifications<br/><small>SMS, email, push</small>"]
+    BUS[["Event stream<br/><small>plan and payment events</small>"]]
+  end
+  subgraph EXT["External providers"]
+    direction TB
+    ID["Identity<br/><small>Smart-ID, Mobile-ID, ID card</small>"]
+    CREDIT["Credit data<br/><small>bureau and bank account data</small>"]
+    PSP["Payment provider<br/><small>bank link, card, SEPA</small>"]
+  end
+  APP --> LEASE --> GW
+  GW --> APPL --> DEC --> CREDIT
+  APPL --> ID
+  APPL --> PLAN --> LEDGER
+  PLAN --> PAY --> PSP
+  PLAN --> BUS
+  PAY --> BUS
+  BUS --> NOTIF
+  BUS -. "webhooks" .-> LEASE
+  classDef ext fill:#ecebfa,stroke:#3b3a8f,color:#1e1d55
+  classDef core fill:#fdeee4,stroke:#c2410c,color:#5a1d05
+  class ID,CREDIT,PSP ext
+  class LEDGER core
+</pre></div>
+<p class="caption">The rental app only talks to the Partner API. Everything behind it belongs to the lender.</p>
+
+<div class="prose">
+<h2>Who owns what</h2>
+<div class="tbl"><table>
+<tr><th>Service</th><th>Owns</th><th>Source of truth for</th></tr>
+<tr><td>Lease service (Kodu)</td><td>Leases, landlord IBAN, amounts due, what the tenant sees</td><td>What is owed to the landlord and when</td></tr>
+<tr><td>Partner API</td><td>Authentication, rate limits, idempotency keys, webhook delivery</td><td>Which partner made which request</td></tr>
+<tr><td>Application service</td><td>Applications, offers, offer expiry, signing</td><td>What was offered and accepted</td></tr>
+<tr><td>Decision service</td><td>Affordability rules and their versions</td><td>Why a decision came out the way it did</td></tr>
+<tr><td>Plan service</td><td>Schedules, date moves, refunds, early payoff</td><td>What the tenant should pay, and when</td></tr>
+<tr><td>Core banking ledger</td><td>Loan accounts, postings, balances</td><td><b>What the tenant actually owes.</b> If the plan and the ledger disagree, the ledger wins.</td></tr>
+<tr><td>Payments service</td><td>Payouts to landlords, collections from tenants, retries</td><td>Whether money actually moved</td></tr>
+</table></div>
+
+<h2>Integration choices</h2>
+<div class="decision">
+  <h3>Wait for the answer, or get told later?</h3>
+  <p class="why"><b>Synchronous</b> where the tenant is looking at the screen: applying, getting an offer, accepting.
+  <b>Asynchronous</b> where money moves or time passes: landlord payouts, monthly collections, refunds. Those publish
+  events, and Kodu hears about them through signed webhooks. A bank transfer can take hours, so nobody should hold a
+  connection open waiting for one.</p>
+</div>
+<div class="decision">
+  <h3>Make every money call safe to repeat</h3>
+  <p class="why">Phones lose signal and requests time out. Every request that creates an application, accepts an offer,
+  or records a refund carries an <code>Idempotency-Key</code>. Sending it twice returns the first result instead of
+  creating a second plan or a second payout.</p>
+</div>
+<div class="decision">
+  <h3>Fail closed on credit, fail open on information</h3>
+  <p class="why">If the credit data provider times out, the decision service makes no offer. It never approves by
+  default. If the notification service is down, plans and payments carry on and messages are sent when it recovers.</p>
+</div>
+
+<h2>What breaks if a dependency is down</h2>
+<div class="tbl"><table>
+<tr><th>If this is down</th><th>Tenant impact</th><th>What the system does</th></tr>
+<tr><td>Credit data provider</td><td>No new offers for a while</td><td>Show "try again shortly" and keep Pay in full available. No approvals without data.</td></tr>
+<tr><td>Identity provider</td><td>Can't sign</td><td>Keep the offer until it expires, let the tenant retry signing.</td></tr>
+<tr><td>Payment provider</td><td>Payouts and collections delayed</td><td>Queue and retry with the same idempotency key. Alert if a landlord payout is at risk of missing its due date.</td></tr>
+<tr><td>Core banking ledger</td><td>No new plans</td><td>Stop activating plans. Never show a balance that didn't come from the ledger.</td></tr>
+<tr><td>Kodu webhook endpoint</td><td>Kodu shows an old status</td><td>Retry delivery with backoff. Kodu can also ask the API for the latest plan state.</td></tr>
+</table></div>
+</div>
+
+<h2>Sequence · Apply, accept, pay the landlord</h2>
+<div class="diagram"><pre class="mermaid">
+sequenceDiagram
+  actor Tenant
+  participant Kodu as Kodu app
+  participant API as Jaga Pay API
+  participant Dec as Decision service
+  participant Credit as Credit data
+  participant ID as Smart-ID
+  participant Plan as Plan service and ledger
+  participant PSP as Payment provider
+  Tenant->>Kodu: Choose Pay in 6, answer two questions
+  Kodu->>API: POST /applications (Idempotency-Key)
+  API->>Dec: Assess affordability
+  Dec->>Credit: Fetch credit records
+  Credit-->>Dec: Records
+  Dec-->>API: Limit €248.50 a month, rule version 1
+  API-->>Kodu: 201 offer: full amount, 6 × €239.48, APR 14.9%
+  Kodu->>Tenant: Show full cost and schedule
+  Tenant->>Kodu: Accept
+  Kodu->>API: POST /applications/{id}/accept
+  API->>ID: Start signing session
+  ID-->>Tenant: Confirm PIN on phone
+  ID-->>API: Signed
+  API->>Plan: Create plan and loan account
+  API-->>Kodu: 200 plan active, payout on 25 Nov
+  Note over Plan,PSP: On 25 Nov
+  Plan->>PSP: SEPA payout €1,380 to landlord IBAN
+  PSP-->>Plan: Settled
+  API-)Kodu: Webhook payout.completed (signed)
+  Kodu->>Tenant: Deposit and first rent paid
+</pre></div>
+
+<h2>Sequence · A payment fails and the tenant moves the date</h2>
+<div class="diagram"><pre class="mermaid">
+sequenceDiagram
+  actor Tenant
+  participant Kodu as Kodu app
+  participant API as Jaga Pay API
+  participant Plan as Plan service
+  participant PSP as Payment provider
+  Plan->>PSP: Collect €239.48 due 25 Dec
+  PSP-->>Plan: Failed, insufficient funds
+  API-)Kodu: Webhook payment.failed
+  Kodu->>Tenant: Payment didn't go through. Pay now or move the date?
+  Tenant->>Kodu: Move the date
+  Kodu->>API: POST /plans/{id}/payments/{pid}/reschedule
+  API->>Plan: Check: no date move used on this plan yet
+  Plan-->>API: Moved to 4 Jan, no fee
+  API-->>Kodu: 200 updated schedule
+  Kodu->>Tenant: New date 4 Jan. You can do this once per plan.
+</pre></div>
+</main>
+<nav class="pager" aria-label="Previous and next step"></nav>
+<footer>Self-initiated case study by Vikram Thalithaje · <a href="https://vikramt.com">vikramt.com</a><br>Kodu, Jaga Pay, the people and the prices are made up. No real bank or company is involved.</footer>
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10.9.1/dist/mermaid.min.js"></script>
+<script src="case.js"></script>
+</body>
+</html>

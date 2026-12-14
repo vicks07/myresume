@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The problem · Pay-later case study</title>
+<meta name="description" content="Case study by Vikram Thalithaje: pay-later for move-in costs in a rental app, from problem to requirements, process, systems, API contract and prototype.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800&display=swap">
+<link rel="stylesheet" href="case.css">
+</head>
+<body data-step="index.html">
+<header class="top"><div class="in">
+  <div class="title">Pay-later for move-in costs <span>· case study</span></div>
+  <nav class="steps" aria-label="Case study steps"></nav>
+</div></header>
+<main>
+
+<div class="kicker">Step 1 of 8 · The problem</div>
+<h1>Paying to move in, without paying it all at once</h1>
+<p class="lede">A tenant signs a lease in a rental app and then has a few days to pay a deposit and the first month's
+rent. This case study works through how a pay-later option for that moment could work, from the first question to a
+clickable prototype.</p>
+
+<div class="note">
+  <span class="h">How to read this</span>
+  <p>Each step is one piece of the work, in the order a team would need it. The prototype comes last: it runs the
+  rules from step 2, so you can check every number on a screen. If you only have two minutes, read this page and then
+  <a href="../index.html">try the prototype</a>.</p>
+</div>
+
+<h2>The moment I started from</h2>
+<p>In the prototype, a tenant has just signed a lease in <b>Kodu</b>, a made-up rental app, for a flat on Tatari street in Tallinn. The landlord,
+Mart K., expects <b>€690 deposit plus €690 first month's rent, €1,380 in total, by 25 November</b>. The tenant is also booking
+movers for the same week, which costs another €200 to €300. For most people that is the most expensive week of the year, and it all lands before the
+first salary in the new place.</p>
+<p>So the question was not "how do we add a loan to a rental app". It was: <b>how does the tenant get through move-in week
+without the landlord waiting for money, and without the tenant taking on something they can't repay?</b></p>
+
+<h2>Who has a stake in this</h2>
+<div class="cards">
+  <div class="card"><h3>Tenant</h3><p>Wants to move in on time and spread a large one-off cost. Needs to know the full price before agreeing to anything.</p></div>
+  <div class="card"><h3>Landlord</h3><p>Wants the full amount on the due date. Does not want to chase a lender or carry any of the risk.</p></div>
+  <div class="card"><h3>Rental app (Kodu)</h3><p>Wants leases to turn into actual move-ins. Does not want to become a lender or hold credit data.</p></div>
+  <div class="card"><h3>Lender (Jaga Pay)</h3><p>Wants repayments to arrive and every offer to be affordable, legal and explainable.</p></div>
+</div>
+<p>Writing these four down early helped. Most of the later rules exist because two of these people want different
+things, and the rule decides who carries what.</p>
+
+<h2>Decisions I made, and why</h2>
+
+<div class="decision">
+  <h3>1. The landlord is always paid in full, on the due date</h3>
+  <p class="why">Jaga Pay pays Mart the €1,380 on 25 November whatever plan the tenant picks. <b>Why:</b> if a landlord can be
+  paid late or in parts, landlords will simply refuse the option, and then nobody uses it. It also keeps the credit risk
+  with the lender, which is the only party set up to carry it.</p>
+</div>
+
+<div class="decision">
+  <h3>2. Two plans, priced in plain numbers</h3>
+  <p class="why"><b>Pay in 3</b> at 0% with no fees, and <b>Pay in 6</b> at 14% a year (APR 14.9%). The same Pay in 3 option also appears when paying the movers. <b>Why:</b> two choices
+  are easy to compare on a phone. Every option shows the monthly amount, the total and the APR before the tenant commits.</p>
+</div>
+
+<div class="decision">
+  <h3>3. Only offer what the tenant can afford</h3>
+  <p class="why">Monthly repayments may take up to <b>35% of what is left after rent and other debt payments</b>.
+  <b>Why:</b> a rule this simple can be explained to the tenant, tested and audited. In the prototype the tenant picks
+  income and debt ranges. In a real product the numbers would come from bank-account data or a credit bureau, and the
+  35% would be set by the lender's credit policy, not by me.</p>
+</div>
+
+<div class="decision">
+  <h3>4. "Not the full amount" is better than "no"</h3>
+  <p class="why">If the full €1,380 does not fit, the tenant is offered a lower amount (at least €300, rounded down to
+  €10) and pays the rest upfront. Below €300 the answer is a clear no, with a practical suggestion: ask the landlord
+  whether the deposit can be paid in two parts. <b>Why:</b> a partial yes still gets the tenant moved in, and keeps the
+  repayments inside the affordability limit.</p>
+</div>
+
+<div class="decision">
+  <h3>5. The first missed payment is not punished</h3>
+  <p class="why">A failed payment can be paid within 7 days with no fee, or moved by 10 days once per plan. After that
+  there is a €5 fee. <b>Why:</b> most missed payments are timing problems, like salary arriving a few days late. A fee
+  on the first slip earns little and costs a lot of trust.</p>
+</div>
+
+<div class="decision">
+  <h3>6. Changes to the cost flow into the plan</h3>
+  <p class="why">If the movers refund €60 for an item they didn't move, the refund comes off the remaining payments
+  rather than going back to a card first. Paying early is always free and skips any future interest.
+  <b>Why:</b> the plan should always match what the tenant actually owes, without them having to ask.</p>
+</div>
+
+<h2>What I left out on purpose</h2>
+<ul>
+  <li>Real credit decisions and real bank data. The prototype uses self-declared ranges.</li>
+  <li>Collections after repeated missed payments. That needs the lender's policy and legal input.</li>
+  <li>A landlord-side screen. The landlord's experience here is simply "the money arrived on time".</li>
+  <li>Shared leases with more than one tenant.</li>
+</ul>
+
+<div class="note warn">
+  <span class="h">A note on honesty</span>
+  <p>I haven't built a lending product inside a bank. This is how I would approach one: start from the people and the
+  money, write the rules down, design the systems around them, then test on a screen. Where I've guessed, the later
+  pages say so, and <a href="next.html">step 8</a> lists the questions I would take to the people who know.</p>
+</div>
+</main>
+<nav class="pager" aria-label="Previous and next step"></nav>
+<footer>Self-initiated case study by Vikram Thalithaje · <a href="https://vikramt.com">vikramt.com</a><br>Kodu, Jaga Pay, the people and the prices are made up. No real bank or company is involved.</footer>
+<script src="case.js"></script>
+</body>
+</html>

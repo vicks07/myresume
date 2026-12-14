@@ -267,6 +267,16 @@ export const productPortfolio = [
 		url: '/portfolio/rendin-moving',
 		prototypeUrl: '/prototypes/moving-help/',
 	},
+	{
+		track: 'signal',
+		tag: 'Product and System Analysis',
+		title: 'Pay-later for move-in costs',
+		subtitle: 'From the problem to the API contract',
+		summary:
+			'A tenant has days to pay a deposit and first month\'s rent. This case study works through a pay-later option step by step: the decisions and why, requirements and user stories, BPMN process flows, a service map with sequence diagrams, an OpenAPI contract with a Postman collection, data mapping, and the security and consumer-credit rules. It ends in a clickable prototype that runs the same rules.',
+		url: '/prototypes/moving-help-paylater/case-study/index.html',
+		prototypeUrl: '/prototypes/moving-help-paylater/index.html',
+	},
 ];
 
 export const sideProjects = [

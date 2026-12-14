@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Open questions · Pay-later case study</title>
+<meta name="description" content="Case study by Vikram Thalithaje: pay-later for move-in costs in a rental app, from problem to requirements, process, systems, API contract and prototype.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800&display=swap">
+<link rel="stylesheet" href="case.css">
+</head>
+<body data-step="next.html">
+<header class="top"><div class="in">
+  <div class="title">Pay-later for move-in costs <span>· case study</span></div>
+  <nav class="steps" aria-label="Case study steps"></nav>
+</div></header>
+<main>
+
+<div class="kicker">Step 8 of 8 · Open questions and the prototype</div>
+<h1>What I'd ask next, and what to try</h1>
+<p class="lede">A case study done alone can only go so far. This is where I'd stop guessing and start talking to the
+people who own the money, the rules and the users.</p>
+
+<h2>Questions I'd take to each team</h2>
+<div class="tbl"><table>
+<tr><th>Who</th><th>Question</th><th>Why it matters</th></tr>
+<tr><td>Credit risk</td><td>Is 35% of disposable income the right limit for this product, and which data source replaces the self-declared bands?</td><td>Sets R-4 and decides whether the decision can stay under 3 seconds</td></tr>
+<tr><td>Legal and compliance</td><td>How should the 14-day withdrawal right work when the landlord has already been paid?</td><td>The one consumer-credit requirement with no flow yet</td></tr>
+<tr><td>Legal and compliance</td><td>Does a €5 late fee need to be in the pre-contract information, and is it allowed on an interest-free plan?</td><td>Affects R-8 and the signing screen</td></tr>
+<tr><td>Payments</td><td>What is the cut-off time for a same-day SEPA payout, and what happens on bank holidays?</td><td>The landlord must be paid on the due date (BR-1)</td></tr>
+<tr><td>Core banking</td><td>Can the ledger hold a loan with a moved payment date and a partial refund, or do those need manual postings?</td><td>Decides whether US-6 and US-8 are automatic or need back-office work</td></tr>
+<tr><td>Customer support</td><td>What do tenants ask most often about deposits today?</td><td>Tells me which screens need the most explanation</td></tr>
+<tr><td>Rental app</td><td>Would landlords accept a lender paying them, or do they need to be told first?</td><td>If landlords push back, uptake fails regardless of the tenant flow</td></tr>
+</table></div>
+
+<h2>How I'd know it works</h2>
+<div class="cards">
+  <div class="card"><h3>Tenant uptake</h3><p>Share of signed leases where the tenant picks a plan, and how many finish the flow once they start it.</p></div>
+  <div class="card"><h3>Approval mix</h3><p>Full, lower and declined, by plan. Many lower-amount offers on Pay in 3 would suggest leading with Pay in 6.</p></div>
+  <div class="card"><h3>Payments on time</h3><p>Share of payments collected on the due date, and how many recover through the free date move.</p></div>
+  <div class="card"><h3>Landlord paid on time</h3><p>Should be 100%. Anything less breaks the promise the whole product rests on.</p></div>
+</div>
+<p>I'd start with a small pilot in one city, a few weeks long, with Pay in 3 only. It is interest-free, so it is the
+simplest to explain and to test with tenants before adding Pay in 6.</p>
+
+<h2>Try the prototype</h2>
+<p>The prototype runs the rules from step 2 exactly, so you can check the numbers on these pages against it. A few
+paths worth trying:</p>
+<div class="tbl"><table>
+<tr><th>Try this</th><th>What you should see</th><th>Story</th></tr>
+<tr><td>Tap <b>Pay</b> on "Pay the deposit and first month", choose Pay in 6, pick income €1,000 to 1,800 and no other payments</td><td>Full €1,380 approved at 6 × €239.48, APR 14.9%</td><td>US-1, US-2</td></tr>
+<tr><td>Same answers, but choose Pay in 3</td><td>A lower amount of €740 with €640 upfront, and a suggestion to switch to Pay in 6</td><td>US-3</td></tr>
+<tr><td>Choose income under €1,000</td><td>A clear decline with a practical next step</td><td>US-3</td></tr>
+<tr><td>Start a plan, then on Payments use <b>Next payment fails</b></td><td>Pay now, or move it by 10 days. The move option disappears after one use.</td><td>US-6</td></tr>
+<tr><td>On Payments, use <b>Pay off early</b></td><td>The remaining principal, and the interest you skip</td><td>US-7</td></tr>
+<tr><td>Book movers with Pay in 3, then <b>Mover refunds €60</b></td><td>Remaining payments go down and the change is listed in the plan history</td><td>US-8</td></tr>
+</table></div>
+<div class="row">
+  <a class="btn jaga" href="../index.html">Open the prototype</a>
+  <a class="btn quiet" href="index.html">Back to the start</a>
+</div>
+</main>
+<nav class="pager" aria-label="Previous and next step"></nav>
+<footer>Self-initiated case study by Vikram Thalithaje · <a href="https://vikramt.com">vikramt.com</a><br>Kodu, Jaga Pay, the people and the prices are made up. No real bank or company is involved.</footer>
+<script src="case.js"></script>
+</body>
+</html>
