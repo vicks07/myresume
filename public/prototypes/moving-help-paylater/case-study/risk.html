@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Security and rules · Pay-later case study</title>
+<meta name="description" content="Case study by Vikram Thalithaje: pay-later for move-in costs in a rental app, from problem to requirements, process, systems, API contract and prototype.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800&display=swap">
+<link rel="stylesheet" href="case.css">
+</head>
+<body data-step="risk.html">
+<header class="top"><div class="in">
+  <div class="title">Pay-later for move-in costs <span>· case study</span></div>
+  <nav class="steps" aria-label="Case study steps"></nav>
+</div></header>
+<main>
+
+<div class="kicker">Step 7 of 8 · Security, privacy and regulation</div>
+<h1>Building the rules in, not adding them at the end</h1>
+<p class="lede">Lending to consumers is regulated, and this flow handles personal codes, income and bank accounts.
+I went through what applies and made sure each requirement points to a story, a rule or a part of the API that
+covers it.</p>
+
+<div class="note warn">
+  <span class="h">Where I'd lean on specialists</span>
+  <p>I'm not a lawyer and I haven't worked under a credit licence. This is my reading of what applies, written so that a
+  compliance colleague can quickly confirm or correct it. The open points are listed on the <a href="next.html">next
+  page</a>.</p>
+</div>
+
+<h2>Consumer credit</h2>
+<p>Under the revised EU Consumer Credit Directive (2023/2225), which applies from 20 November 2026, interest-free and
+small pay-later loans are in scope. In Estonia, consumer lenders are supervised by Finantsinspektsioon.</p>
+<div class="tbl"><table>
+<tr><th>What it asks for</th><th>How this design covers it</th><th>Where</th></tr>
+<tr><td>Assess creditworthiness before lending, using information on income and expenses</td><td>Affordability rule with rent and other debts counted. In production, verified data instead of self-declared bands.</td><td>US-2, R-4</td></tr>
+<tr><td>Clear cost information before the tenant is bound</td><td>Monthly amount, total repayable, APR and every date shown before signing</td><td>US-4, BR-4</td></tr>
+<tr><td>Right to withdraw from the agreement within 14 days</td><td><b>Not designed yet.</b> The landlord is already paid, so a withdrawing tenant would repay the amount to the lender. This needs its own flow.</td><td>Open question</td></tr>
+<tr><td>Right to repay early</td><td>Pay off at any time, no fee, future interest dropped</td><td>US-7, R-9</td></tr>
+<tr><td>Fair treatment of people who fall behind</td><td>Free 7-day window, one free date move, small fixed fee, no immediate collections</td><td>US-6, R-8</td></tr>
+<tr><td>No pressure or misleading design</td><td>Pay in full is always shown first and equally prominent. No pre-ticked boxes, no countdown timers.</td><td>US-1</td></tr>
+</table></div>
+
+<h2>Personal data (GDPR)</h2>
+<div class="tbl"><table>
+<tr><th>Principle</th><th>In this design</th></tr>
+<tr><td>Collect only what is needed</td><td>Income and debt as bands, not exact numbers. Kodu sends only what the lender needs for the decision and the payout.</td></tr>
+<tr><td>Use it only for its purpose</td><td>Answers are used for this decision only and stay in the lender's decision log. Kodu doesn't keep them.</td></tr>
+<tr><td>Automated decisions</td><td>A credit decision made entirely by rules counts as an automated decision, so a declined tenant can ask for a person to review it. The decline screen should say so.</td></tr>
+<tr><td>Keep it only as long as needed</td><td>Retention periods set per data type with the lender's legal team, for example decision logs kept as long as the law requires for credit files.</td></tr>
+<tr><td>Partner sees the outcome, not the reasons</td><td>Built into the API: <code>full</code>, <code>lower</code> or <code>declined</code>, never the credit data.</td></tr>
+</table></div>
+
+<h2>Identity, payments and money laundering checks</h2>
+<ul>
+  <li><b>Identity:</b> the tenant signs with Smart-ID, Mobile-ID or ID card. The personal code sent by Kodu must match
+  the one confirmed at signing, or the plan doesn't activate.</li>
+  <li><b>Strong customer authentication:</b> bank-link payments (the upfront part, or paying in full) are confirmed in
+  the tenant's own bank, which handles PSD2 authentication.</li>
+  <li><b>Anti-money-laundering:</b> the tenant is identified as a customer, and the landlord's name and IBAN are screened
+  against sanctions lists before the first payout.</li>
+</ul>
+
+<h2>Security of the integration</h2>
+<div class="tbl"><table>
+<tr><th>Risk</th><th>Control</th></tr>
+<tr><td>Someone calls the API pretending to be Kodu</td><td>OAuth 2.0 client credentials, one client per partner, short-lived tokens, only the scopes needed</td></tr>
+<tr><td>Fake webhooks sent to Kodu</td><td>Every webhook signed with HMAC-SHA256 and a timestamp. Kodu rejects unsigned or old ones.</td></tr>
+<tr><td>A retry pays the landlord twice</td><td>Idempotency keys on every money action, and one payout per plan enforced in the payments service</td></tr>
+<tr><td>Payout sent to a changed IBAN</td><td>IBAN fixed when the plan is signed. Changing it needs a new application.</td></tr>
+<tr><td>Personal data leaking through logs</td><td>Personal codes, IBANs and income bands masked in application logs. Full values only in the audit store.</td></tr>
+<tr><td>Staff seeing more than they need</td><td>Role-based access: support sees plan status, not credit data. Read-only access by default.</td></tr>
+</table></div>
+</main>
+<nav class="pager" aria-label="Previous and next step"></nav>
+<footer>Self-initiated case study by Vikram Thalithaje · <a href="https://vikramt.com">vikramt.com</a><br>Kodu, Jaga Pay, the people and the prices are made up. No real bank or company is involved.</footer>
+<script src="case.js"></script>
+</body>
+</html>

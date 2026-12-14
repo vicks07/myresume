@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Requirements · Pay-later case study</title>
+<meta name="description" content="Case study by Vikram Thalithaje: pay-later for move-in costs in a rental app, from problem to requirements, process, systems, API contract and prototype.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800&display=swap">
+<link rel="stylesheet" href="case.css">
+</head>
+<body data-step="requirements.html">
+<header class="top"><div class="in">
+  <div class="title">Pay-later for move-in costs <span>· case study</span></div>
+  <nav class="steps" aria-label="Case study steps"></nav>
+</div></header>
+<main>
+
+<div class="kicker">Step 2 of 8 · Requirements</div>
+<h1>Turning the decisions into requirements</h1>
+<p class="lede">The decisions on the first page are still opinions. This step turns them into things a team can build
+and test: what the business needs, the exact rules, and user stories with acceptance criteria.</p>
+
+<h2>What the business needs</h2>
+<p>I kept these short and free of any solution, so they can be checked against whatever gets built.</p>
+<div class="tbl"><table>
+<tr><th>ID</th><th>Requirement</th><th>Owner</th></tr>
+<tr><td class="id">BR-1</td><td>The landlord receives the full deposit and first month's rent on the due date, whichever way the tenant pays.</td><td>Lender</td></tr>
+<tr><td class="id">BR-2</td><td>The tenant can split the move-in amount into 3 interest-free or 6 interest-bearing monthly payments.</td><td>Lender</td></tr>
+<tr><td class="id">BR-3</td><td>Credit is only offered up to an amount the tenant can afford, using a rule that can be explained and audited.</td><td>Lender, credit risk</td></tr>
+<tr><td class="id">BR-4</td><td>Before agreeing, the tenant sees the monthly amount, the total to repay, the APR and every payment date.</td><td>Lender, compliance</td></tr>
+<tr><td class="id">BR-5</td><td>A tenant who misses one payment can recover without a fee, at least once per plan.</td><td>Lender</td></tr>
+<tr><td class="id">BR-6</td><td>The tenant can repay early at any time, with no fee and no further interest.</td><td>Lender, compliance</td></tr>
+<tr><td class="id">BR-7</td><td>Refunds from the rental app's partners reduce the remaining payments automatically.</td><td>Rental app, lender</td></tr>
+<tr><td class="id">BR-8</td><td>The rental app never stores credit data or makes credit decisions.</td><td>Rental app</td></tr>
+</table></div>
+
+<h2>The rules, written down exactly</h2>
+<p>Vague rules are where most of the bugs in money products come from, so I wrote each one precisely enough to put
+into a test. These are the same rules the prototype runs on.</p>
+<div class="tbl"><table>
+<tr><th>ID</th><th>Rule</th><th>Example</th></tr>
+<tr><td class="id">R-1</td><td>Amounts are held in whole cents. No floating-point money anywhere.</td><td>€1,380.00 is stored as <code>138000</code></td></tr>
+<tr><td class="id">R-2</td><td>Pay in 3: amount divided into 3 equal payments, 0% interest. Leftover cents go on the first payment.</td><td>€1,380 gives 3 × €460.00</td></tr>
+<tr><td class="id">R-3</td><td>Pay in 6: 14% nominal yearly rate, equal monthly payments. The rounding difference goes on the last payment.</td><td>5 × €239.48 then €239.49. Total €1,436.89, of which €56.89 interest. APR 14.9%.</td></tr>
+<tr><td class="id">R-4</td><td>Affordable monthly payment = 35% × (monthly income after tax − rent − other debt payments).</td><td>€1,400 income, €690 rent, no debts: limit €248.50 a month</td></tr>
+<tr><td class="id">R-5</td><td>If the full amount is not affordable, offer the largest amount that is, rounded down to €10. The rest is paid upfront by bank link.</td><td>Pay in 3 with a €248.50 limit: €740 on the plan, €640 upfront</td></tr>
+<tr><td class="id">R-6</td><td>If the largest affordable amount is under €300, decline.</td><td>€1,400 income with €600 other debts: declined</td></tr>
+<tr><td class="id">R-7</td><td>First payment is one month after the landlord is paid, then monthly on the same day.</td><td>Landlord paid 25 Nov, payments from 25 Dec</td></tr>
+<tr><td class="id">R-8</td><td>A failed payment can be paid within 7 days with no fee, or moved by 10 days once per plan. Otherwise a €5 fee applies.</td><td>25 Dec payment fails, moved to 4 Jan at no cost</td></tr>
+<tr><td class="id">R-9</td><td>Early repayment settles the remaining principal only. Future interest is dropped.</td><td>Pay in 6 settled after 2 payments: no interest for the last 4 months</td></tr>
+<tr><td class="id">R-10</td><td>A partner refund is spread equally over the open payments (leftover cents on the first). If it is larger than what is left, open payments are cancelled and the difference goes back to the tenant's card.</td><td>€60 refund on 3 open payments of €460: each becomes €440</td></tr>
+</table></div>
+
+<div class="note">
+  <span class="h">One thing the rules exposed</span>
+  <p>With €1,400 income and no other debt, Pay in 3 is too expensive per month (€460 against a €248.50 limit), but
+  Pay in 6 fits (€239.48). Without care, the tenant gets told "you can only borrow €740" when a longer plan would cover
+  everything. So the lower-amount screen also suggests switching plans when the other plan covers the full amount.
+  This is the kind of case that only shows up once the rules sit side by side in one table.</p>
+</div>
+
+<h2>User stories</h2>
+<p>Each story is small enough to build and demo on its own. The acceptance criteria are what a tester or the product
+owner would check before calling it done.</p>
+
+<div class="story">
+  <div class="head"><h3>US-1 · Choose how to pay</h3><span class="tag">BR-2, BR-4</span></div>
+  <p class="as">As a tenant who has just signed a lease, I want to see my payment options side by side, so I can pick one I'm comfortable with.</p>
+  <ul class="ac">
+    <li><b>Given</b> a signed lease with €1,380 due, <b>when</b> I open the move-in payment, <b>then</b> I see Pay in full, Pay in 3 (3 × €460, 0%) and Pay in 6 (monthly amount and APR).</li>
+    <li><b>Given</b> any option, <b>then</b> the screen says the landlord still receives the full amount on the due date.</li>
+  </ul>
+</div>
+
+<div class="story">
+  <div class="head"><h3>US-2 · Affordability check</h3><span class="tag">BR-3, R-4</span></div>
+  <p class="as">As a lender, I want to check affordability before making an offer, so I only lend what the tenant can repay.</p>
+  <ul class="ac">
+    <li><b>Given</b> income and other debt payments, <b>when</b> the check runs, <b>then</b> the monthly limit is 35% of income minus rent minus debts.</li>
+    <li><b>Given</b> the same inputs, <b>then</b> the result is always the same, and the inputs, rule version and outcome are logged.</li>
+    <li><b>Given</b> the credit data source does not respond, <b>then</b> no offer is made and the tenant can retry or pay in full. The system never approves by default.</li>
+  </ul>
+</div>
+
+<div class="story">
+  <div class="head"><h3>US-3 · Lower amount or decline</h3><span class="tag">R-5, R-6</span></div>
+  <p class="as">As a tenant who can't afford the full plan, I want to know what I can do instead, so I can still move in.</p>
+  <ul class="ac">
+    <li><b>Given</b> an affordable amount of €300 or more, <b>then</b> I see the plan amount, what I pay upfront, and that the landlord still gets €1,380.</li>
+    <li><b>Given</b> the other plan would cover the full amount, <b>then</b> I see a suggestion to switch to it.</li>
+    <li><b>Given</b> an affordable amount under €300, <b>then</b> I see a clear decline and a practical next step, with no retry loop.</li>
+  </ul>
+</div>
+
+<div class="story">
+  <div class="head"><h3>US-4 · Accept and sign</h3><span class="tag">BR-4</span></div>
+  <p class="as">As a tenant, I want to see the full cost and sign with my usual ID tool, so I know exactly what I'm agreeing to.</p>
+  <ul class="ac">
+    <li><b>Given</b> an offer, <b>then</b> before signing I see every payment date and amount, the total, the APR and the late-payment terms.</li>
+    <li><b>When</b> I sign with Smart-ID or Mobile-ID, <b>then</b> the plan becomes active and the landlord payout is scheduled for the due date.</li>
+    <li><b>Given</b> the offer has expired, <b>then</b> I'm asked to run the check again instead of signing an old offer.</li>
+  </ul>
+</div>
+
+<div class="story">
+  <div class="head"><h3>US-5 · Pay the landlord</h3><span class="tag">BR-1</span></div>
+  <p class="as">As a landlord, I want the full amount on the due date, so the tenant's payment choice makes no difference to me.</p>
+  <ul class="ac">
+    <li><b>Given</b> an active plan, <b>then</b> €1,380 is sent to the landlord's IBAN on the due date, once only, even if the request is retried.</li>
+    <li><b>When</b> the payout completes, <b>then</b> the rental app marks the deposit and first rent as paid.</li>
+  </ul>
+</div>
+
+<div class="story">
+  <div class="head"><h3>US-6 · Recover from a missed payment</h3><span class="tag">BR-5, R-8</span></div>
+  <p class="as">As a tenant whose payment failed, I want an easy way to fix it, so a few days' delay doesn't cost me.</p>
+  <ul class="ac">
+    <li><b>When</b> a payment fails, <b>then</b> I'm told the same day, with two options: pay now, or move the date by 10 days.</li>
+    <li><b>Given</b> I already moved a date on this plan, <b>then</b> the move option is not shown again.</li>
+    <li><b>Given</b> the payment is still unpaid after 7 days and the date wasn't moved, <b>then</b> a €5 fee is added and shown.</li>
+  </ul>
+</div>
+
+<div class="story">
+  <div class="head"><h3>US-7 · Pay off early</h3><span class="tag">BR-6, R-9</span></div>
+  <p class="as">As a tenant, I want to clear my plan early, so I stop paying interest once I can afford to.</p>
+  <ul class="ac">
+    <li><b>When</b> I ask to pay off, <b>then</b> I see the exact amount (remaining principal only) and how much interest I skip.</li>
+    <li><b>When</b> I confirm, <b>then</b> all open payments are closed and the plan shows as paid off.</li>
+  </ul>
+</div>
+
+<div class="story">
+  <div class="head"><h3>US-8 · Partner refund</h3><span class="tag">BR-7, R-10</span></div>
+  <p class="as">As a tenant who paid movers with Pay in 3, I want a refund to lower my remaining payments, so I never repay more than I owe.</p>
+  <ul class="ac">
+    <li><b>Given</b> a €60 refund and 3 open payments of €460, <b>then</b> each becomes €440 and the change is shown in the plan history.</li>
+    <li><b>Given</b> a refund larger than what is left, <b>then</b> open payments are cancelled and the difference is returned to my card.</li>
+  </ul>
+</div>
+
+<h2>Non-functional requirements</h2>
+<div class="tbl"><table>
+<tr><th>ID</th><th>Area</th><th>Requirement</th></tr>
+<tr><td class="id">NFR-1</td><td>Speed</td><td>The affordability decision returns within 3 seconds for 95% of requests, because the tenant is waiting on the screen.</td></tr>
+<tr><td class="id">NFR-2</td><td>Safe retries</td><td>Every call that moves money or creates a plan takes an idempotency key. Repeating it never pays twice.</td></tr>
+<tr><td class="id">NFR-3</td><td>Audit</td><td>Every decision, plan change and payment is recorded with who or what triggered it and when. Records can't be edited.</td></tr>
+<tr><td class="id">NFR-4</td><td>Privacy</td><td>Income and debt figures stay with the lender. The rental app only receives the outcome and the plan.</td></tr>
+<tr><td class="id">NFR-5</td><td>Mobile first</td><td>Every step works on a 360px wide phone screen, with no sideways scrolling.</td></tr>
+<tr><td class="id">NFR-6</td><td>Accessibility</td><td>Amounts and dates are real text, never images. All actions work by keyboard and screen reader.</td></tr>
+</table></div>
+</main>
+<nav class="pager" aria-label="Previous and next step"></nav>
+<footer>Self-initiated case study by Vikram Thalithaje · <a href="https://vikramt.com">vikramt.com</a><br>Kodu, Jaga Pay, the people and the prices are made up. No real bank or company is involved.</footer>
+<script src="case.js"></script>
+</body>
+</html>

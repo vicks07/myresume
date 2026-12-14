@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Data mapping · Pay-later case study</title>
+<meta name="description" content="Case study by Vikram Thalithaje: pay-later for move-in costs in a rental app, from problem to requirements, process, systems, API contract and prototype.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800&display=swap">
+<link rel="stylesheet" href="case.css">
+</head>
+<body data-step="data.html">
+<header class="top"><div class="in">
+  <div class="title">Pay-later for move-in costs <span>· case study</span></div>
+  <nav class="steps" aria-label="Case study steps"></nav>
+</div></header>
+<main class="wide">
+
+<div class="prose">
+<div class="kicker">Step 6 of 8 · Data mapping</div>
+<h1>Where each piece of data comes from, and where it goes</h1>
+<p class="lede">Integrations usually break on small things: a date in the wrong timezone, an amount in euros where
+cents were expected, an IBAN with spaces in it. This step maps every field across the three systems and says how it
+changes on the way.</p>
+
+<h2>Field mapping</h2>
+<p>Read each row left to right: what the rental app holds, what it sends in the API, and where the lender stores it.</p>
+</div>
+<div class="tbl"><table>
+<tr><th>Rental app (Kodu)</th><th>API field</th><th>Lender system</th><th>Transformation and checks</th></tr>
+<tr><td><code>lease.id</code></td><td><code>externalReference</code></td><td>Plan: <code>external_ref</code></td><td>Copied as is. Lets both sides find the same lease.</td></tr>
+<tr><td><code>lease.deposit</code> + <code>lease.first_rent</code></td><td><code>amount.value</code></td><td>Ledger: loan principal</td><td>€690.00 + €690.00 converted to cents: <code>138000</code>. Must be greater than 0 and at most the product limit.</td></tr>
+<tr><td><code>lease.currency</code></td><td><code>amount.currency</code></td><td>Ledger: account currency</td><td>EUR only. Anything else is rejected with 422.</td></tr>
+<tr><td><code>lease.rent</code></td><td><code>applicant.monthlyRent</code></td><td>Decision log only</td><td>Converted to cents. Used in the affordability rule (R-4), not stored on the plan.</td></tr>
+<tr><td><code>lease.due_date</code></td><td><code>payoutDate</code></td><td>Payments: payout value date</td><td>ISO date in Europe/Tallinn. Must be a banking day and at least 1 day ahead. If it falls on a weekend, the payout moves to the previous banking day.</td></tr>
+<tr><td><code>landlord.iban</code></td><td><code>payee.iban</code></td><td>Payments: creditor account</td><td>Spaces removed, upper case, checksum validated before sending. Example: <code>EE38 2200 …</code> becomes <code>EE382200…</code></td></tr>
+<tr><td><code>landlord.name</code></td><td><code>payee.name</code></td><td>Payments: creditor name</td><td>Trimmed, max 70 characters (SEPA limit). Also screened against sanctions lists.</td></tr>
+<tr><td><code>tenant.personal_code</code></td><td><code>applicant.nationalId</code></td><td>Customer record (KYC)</td><td>11-digit Estonian personal code, checksum validated. Must match the identity confirmed by Smart-ID at signing.</td></tr>
+<tr><td><code>tenant.email</code>, <code>tenant.phone</code></td><td><code>applicant.email</code>, <code>applicant.phone</code></td><td>Notifications</td><td>Phone converted to E.164, for example <code>+37255500000</code>.</td></tr>
+<tr><td>Answers to the two questions</td><td><code>monthlyIncomeBand</code>, <code>monthlyDebtBand</code></td><td>Decision log only</td><td>Band labels map to fixed values (for example "€1,000 to 1,800" uses €1,400). Kodu does not keep the answers after sending them.</td></tr>
+<tr><td>Chosen option</td><td><code>term</code></td><td>Ledger: product code</td><td><code>p3</code> maps to 3 months at 0%, <code>p6</code> to 6 months at 14% a year.</td></tr>
+</table></div>
+
+<div class="prose">
+<h2>Status mapping</h2>
+<p>The lender's statuses are precise. What the tenant and the landlord need to see is simpler, so the rental app maps
+them. Writing the mapping down makes sure a tenant whose payment has only just failed never sees "in collections".</p>
+<div class="tbl"><table>
+<tr><th>Plan status (lender)</th><th>Tenant sees</th><th>Landlord sees</th></tr>
+<tr><td><code>pending_upfront</code></td><td>"Pay €640 to finish setting up"</td><td>Nothing yet</td></tr>
+<tr><td><code>active</code>, payout scheduled</td><td>"Mart K. will be paid on 25 Nov"</td><td>"Payment expected on 25 Nov"</td></tr>
+<tr><td><code>active</code>, payout completed</td><td>"Deposit and first rent paid" plus the next payment date</td><td>"Paid"</td></tr>
+<tr><td><code>active</code>, a payment failed</td><td>"Payment didn't go through" with Pay now / Move the date</td><td>"Paid" (unchanged)</td></tr>
+<tr><td><code>paid_off</code></td><td>"Paid off"</td><td>"Paid"</td></tr>
+<tr><td><code>in_collections</code></td><td>A message from Jaga Pay with contact details</td><td>"Paid" (unchanged)</td></tr>
+</table></div>
+<p>The landlord column is the point of BR-1: once paid, nothing the tenant does later changes what the landlord sees.</p>
+
+<h2>Lifecycle of a single payment</h2>
+<p>Each monthly payment moves through a small set of states. Drawing them makes two rules explicit: a cancelled
+payment can never come back, and a payment that was moved can still fail again.</p>
+</div>
+<div class="diagram"><pre class="mermaid">
+stateDiagram-v2
+  direction LR
+  [*] --> Upcoming: plan activated
+  Upcoming --> Paid: collected on due date
+  Upcoming --> Failed: collection failed
+  Failed --> Paid: tenant pays within 7 days, no fee
+  Failed --> Upcoming: date moved by 10 days (once per plan)
+  Failed --> FeeAdded: still unpaid after 7 days
+  FeeAdded --> Paid: tenant pays amount plus €5
+  Upcoming --> PaidEarly: plan paid off early
+  Failed --> PaidEarly: plan paid off early
+  Upcoming --> Cancelled: refund covers the rest
+  Paid --> [*]
+  PaidEarly --> [*]
+  Cancelled --> [*]
+</pre></div>
+<p class="caption">The same states are in the API as <code>upcoming</code>, <code>paid</code>, <code>failed</code>,
+<code>paid_early</code> and <code>cancelled</code>, with the fee as a separate field on the payment.</p>
+</main>
+<nav class="pager" aria-label="Previous and next step"></nav>
+<footer>Self-initiated case study by Vikram Thalithaje · <a href="https://vikramt.com">vikramt.com</a><br>Kodu, Jaga Pay, the people and the prices are made up. No real bank or company is involved.</footer>
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10.9.1/dist/mermaid.min.js"></script>
+<script src="case.js"></script>
+</body>
+</html>

@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Process flow · Pay-later case study</title>
+<meta name="description" content="Case study by Vikram Thalithaje: pay-later for move-in costs in a rental app, from problem to requirements, process, systems, API contract and prototype.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800&display=swap">
+<link rel="stylesheet" href="case.css">
+</head>
+<body data-step="process.html">
+<header class="top"><div class="in">
+  <div class="title">Pay-later for move-in costs <span>· case study</span></div>
+  <nav class="steps" aria-label="Case study steps"></nav>
+</div></header>
+<main class="wide">
+
+<div class="prose">
+<div class="kicker">Step 3 of 8 · Process flow</div>
+<h1>Who does what, and in which order</h1>
+<p class="lede">User stories describe pieces. The process flow shows how the pieces connect across the tenant, the rental
+app, the lender and the bank, and where things can go wrong between them.</p>
+<p>There are two flows: getting a plan (once per move) and collecting a payment (once a month). Keeping them apart
+makes each one readable. The notation follows BPMN: circles are start and end events, boxes are tasks and diamonds
+are decisions. Instead of swimlanes, the colour of each task shows who does it, which reads better on a phone.</p>
+</div>
+
+<h2>Flow 1 · From signed lease to landlord paid</h2>
+<div class="legend"><span class="lg t">Tenant</span><span class="lg k">Rental app (Kodu)</span><span class="lg j">Lender (Jaga Pay)</span><span class="lg b">Bank and payment provider</span><span class="lg g">Decision</span></div>
+<div class="diagram"><pre class="mermaid">
+flowchart TB
+  S((Lease signed)) --> K1["Kodu: show options<br/>Pay in full · Pay in 3 · Pay in 6"]
+  K1 --> T1["Tenant: choose how to pay"]
+  T1 --> G1{"Pay in full?"}
+  G1 -- yes --> B1["Bank: bank link payment of €1,380"]
+  B1 --> K3
+  G1 -- no --> T2["Tenant: answer income and debt questions"]
+  T2 --> J1["Jaga Pay: check affordability"]
+  J1 --> G2{"How much is affordable?"}
+  G2 -- "all of it" --> J2["Jaga Pay: offer full amount"]
+  G2 -- "€300 or more" --> J3["Jaga Pay: offer lower amount<br/>and suggest the other plan"]
+  G2 -- "under €300" --> K2["Kodu: explain decline<br/>and next steps"]
+  K2 --> E2((Pays in full or<br/>talks to landlord))
+  J2 --> T3["Tenant: review full cost<br/>and sign with Smart-ID"]
+  J3 --> T3
+  T3 --> J4["Jaga Pay: activate plan,<br/>open loan account"]
+  J4 --> G3{"Upfront part?"}
+  G3 -- yes --> T4["Tenant: pay upfront part<br/>by bank link"]
+  T4 --> J5
+  G3 -- no --> J5["Jaga Pay: schedule payout<br/>for the due date"]
+  J5 --> B2["Bank: SEPA payout of €1,380<br/>to landlord on 25 Nov"]
+  B2 --> K3["Kodu: mark deposit and<br/>first rent as paid"]
+  K3 --> E1((Done))
+  classDef t fill:#e3f2ee,stroke:#17766a,color:#0f3b35
+  classDef k fill:#f1f3f5,stroke:#6b7280,color:#171d26
+  classDef j fill:#fdeee4,stroke:#c2410c,color:#5a1d05
+  classDef b fill:#ecebfa,stroke:#3b3a8f,color:#1e1d55
+  classDef gw fill:#fff4db,stroke:#9a5b00,color:#3d2a00
+  classDef ev fill:#ffffff,stroke:#171d26,color:#171d26
+  class T1,T2,T3,T4 t
+  class K1,K2,K3 k
+  class J1,J2,J3,J4,J5 j
+  class B1,B2 b
+  class G1,G2,G3 gw
+  class S,E1,E2 ev
+</pre></div>
+<p class="caption">Flow 1. The landlord payout happens on the due date whatever path the tenant took, which is business requirement BR-1.</p>
+
+<div class="prose">
+<h3>What I looked for in this flow</h3>
+<ul>
+  <li><b>Every path ends with the landlord paid or the tenant told clearly why not.</b> There is no branch where money is
+  owed and nobody is told.</li>
+  <li><b>Hand-offs between parties are where integrations live.</b> Each arrow where the colour changes became an API call or an
+  event on the <a href="systems.html">systems page</a>: Kodu to Jaga Pay (apply, accept), Jaga Pay to the bank (payout),
+  Jaga Pay back to Kodu (payout completed).</li>
+  <li><b>The upfront part is paid before the payout is scheduled.</b> If the tenant signs a lower-amount offer but never
+  pays the upfront €640, the landlord can't be paid in full. So the plan only activates the payout once both are in.</li>
+</ul>
+</div>
+
+<h2>Flow 2 · A monthly payment, including when it fails</h2>
+<div class="legend"><span class="lg t">Tenant</span><span class="lg j">Lender (Jaga Pay)</span><span class="lg b">Payment provider</span><span class="lg g">Decision</span></div>
+<div class="diagram"><pre class="mermaid">
+flowchart TB
+  S((Payment due)) --> J1["Jaga Pay: request payment"]
+  J1 --> B1["Provider: charge card or account"]
+  B1 --> G1{"Succeeded?"}
+  G1 -- yes --> J2["Jaga Pay: mark paid"]
+  J2 --> G2{"Last payment?"}
+  G2 -- yes --> J3["Jaga Pay: close plan"] --> E1((Plan paid))
+  G2 -- no --> E2((Wait for next date))
+  G1 -- no --> J4["Jaga Pay: tell the tenant the same day"]
+  J4 --> G3{"What does the tenant do?"}
+  G3 -- "pays within 7 days" --> T1["Tenant: pay now, no fee"] --> J2
+  G3 -- "moves the date<br/>(once per plan)" --> T2["Tenant: move by 10 days, no fee"] --> E3((New due date))
+  G3 -- "nothing for 7 days" --> J5["Jaga Pay: add €5 fee"] --> J6["Jaga Pay: follow collections policy"] --> E4((Outside this case study))
+  classDef t fill:#e3f2ee,stroke:#17766a,color:#0f3b35
+  classDef j fill:#fdeee4,stroke:#c2410c,color:#5a1d05
+  classDef b fill:#ecebfa,stroke:#3b3a8f,color:#1e1d55
+  classDef gw fill:#fff4db,stroke:#9a5b00,color:#3d2a00
+  classDef ev fill:#ffffff,stroke:#171d26,color:#171d26
+  class T1,T2 t
+  class J1,J2,J3,J4,J5,J6 j
+  class B1 b
+  class G1,G2,G3 gw
+  class S,E1,E2,E3,E4 ev
+</pre></div>
+<p class="caption">Flow 2. Rule R-8 lives in the "Tenant's choice" gateway. The move-date option disappears once it has been used on a plan.</p>
+
+<div class="prose">
+<h3>The awkward cases behind the flows</h3>
+<p>A flow is only as good as the exceptions it handles. These are the ones that shaped the diagrams:</p>
+<div class="tbl"><table>
+<tr><th>What happens</th><th>What the flow does</th></tr>
+<tr><td>Tenant closes the app halfway through the check</td><td>Nothing is created until they accept. They start again next time.</td></tr>
+<tr><td>Offer accepted, upfront part never paid</td><td>Plan stays pending and no payout is scheduled. The tenant is reminded, and the offer expires before the due date.</td></tr>
+<tr><td>Payout to landlord fails (wrong IBAN)</td><td>The lender retries once, then support contacts the landlord. The tenant's plan is not affected.</td></tr>
+<tr><td>Payment fails twice in a row</td><td>The free date move only works once. The second failure goes to the fee and then to collections.</td></tr>
+<tr><td>Lease cancelled before the due date</td><td>No payout, plan cancelled, upfront part refunded. I would confirm this with the lender's legal team.</td></tr>
+<tr><td>Refund arrives after the plan is paid off</td><td>The money goes back to the tenant's card, because there are no open payments to reduce.</td></tr>
+</table></div>
+</div>
+</main>
+<nav class="pager" aria-label="Previous and next step"></nav>
+<footer>Self-initiated case study by Vikram Thalithaje · <a href="https://vikramt.com">vikramt.com</a><br>Kodu, Jaga Pay, the people and the prices are made up. No real bank or company is involved.</footer>
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10.9.1/dist/mermaid.min.js"></script>
+<script src="case.js"></script>
+</body>
+</html>

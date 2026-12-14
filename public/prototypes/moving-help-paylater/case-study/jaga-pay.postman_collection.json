@@ -1,0 +1,472 @@
+{
+  "info": {
+    "name": "Jaga Pay Partner API (case study)",
+    "_postman_id": "aa14b716-c064-4327-a8aa-977107699916",
+    "description": "Requests for the pay-later case study by Vikram Thalithaje. Matches openapi.yaml. There is no live server: point baseUrl at a mock (for example a Postman mock server created from the OpenAPI file) to try it.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "https://api.jagapay.example/partner/v1"
+    },
+    {
+      "key": "tokenUrl",
+      "value": "https://auth.jagapay.example/oauth2/token"
+    },
+    {
+      "key": "clientId",
+      "value": ""
+    },
+    {
+      "key": "clientSecret",
+      "value": ""
+    },
+    {
+      "key": "accessToken",
+      "value": ""
+    },
+    {
+      "key": "applicationId",
+      "value": ""
+    },
+    {
+      "key": "offerId",
+      "value": ""
+    },
+    {
+      "key": "planId",
+      "value": ""
+    },
+    {
+      "key": "paymentId",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "0. Get access token",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/x-www-form-urlencoded"
+          }
+        ],
+        "body": {
+          "mode": "urlencoded",
+          "urlencoded": [
+            {
+              "key": "grant_type",
+              "value": "client_credentials"
+            },
+            {
+              "key": "client_id",
+              "value": "{{clientId}}"
+            },
+            {
+              "key": "client_secret",
+              "value": "{{clientSecret}}"
+            },
+            {
+              "key": "scope",
+              "value": "plans:read plans:write"
+            }
+          ]
+        },
+        "url": {
+          "raw": "{{tokenUrl}}",
+          "host": [
+            "{{tokenUrl}}"
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.collectionVariables.set('accessToken', pm.response.json().access_token);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Applications",
+      "item": [
+        {
+          "name": "1. Apply and get an offer",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/applications",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "applications"
+              ]
+            },
+            "description": "Runs the affordability check. Example: income band 1000-1800, no other debt, Pay in 6 gives a full-amount offer at 6 x 239.48 EUR.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"externalReference\": \"lease_7f3a91\",\n  \"purpose\": \"move_in\",\n  \"amount\": {\n    \"value\": 138000,\n    \"currency\": \"EUR\"\n  },\n  \"payoutDate\": \"2026-11-25\",\n  \"term\": \"p6\",\n  \"applicant\": {\n    \"nationalId\": \"49001010000\",\n    \"email\": \"tenant@example.com\",\n    \"phone\": \"+37255500000\",\n    \"monthlyIncomeBand\": \"1000-1800\",\n    \"monthlyDebtBand\": \"none\",\n    \"monthlyRent\": {\n      \"value\": 69000,\n      \"currency\": \"EUR\"\n    }\n  },\n  \"payee\": {\n    \"name\": \"Mart K.\",\n    \"iban\": \"EE382200221020145685\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is ' + pm.response.code, function () { pm.expect(pm.response.code).to.be.oneOf([200,201,202]); });",
+                  "const b = pm.response.json();",
+                  "pm.collectionVariables.set('applicationId', b.id);",
+                  "if (b.offers && b.offers.length) pm.collectionVariables.set('offerId', b.offers[0].id);",
+                  "pm.test('money is in whole cents', function () { (b.offers || []).forEach(o => pm.expect(Number.isInteger(o.amount.value)).to.be.true); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "2. Get application",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/applications/{{applicationId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "applications",
+                "{{applicationId}}"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is ' + pm.response.code, function () { pm.expect(pm.response.code).to.be.oneOf([200,201,202]); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "3. Accept offer and start signing",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/applications/{{applicationId}}/accept",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "applications",
+                "{{applicationId}}",
+                "accept"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"offerId\": \"{{offerId}}\",\n  \"signingMethod\": \"smart_id\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is ' + pm.response.code, function () { pm.expect(pm.response.code).to.be.oneOf([200,201,202]); });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Plans",
+      "item": [
+        {
+          "name": "4. Get plan",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/plans/{{planId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "plans",
+                "{{planId}}"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is ' + pm.response.code, function () { pm.expect(pm.response.code).to.be.oneOf([200,201,202]); });",
+                  "const p = pm.response.json();",
+                  "const f = (p.payments || []).find(x => x.status === 'failed');",
+                  "if (f) pm.collectionVariables.set('paymentId', f.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "5. Move a failed payment (once per plan)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/plans/{{planId}}/payments/{{paymentId}}/reschedule",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "plans",
+                "{{planId}}",
+                "payments",
+                "{{paymentId}}",
+                "reschedule"
+              ]
+            },
+            "description": "Expect 409 with code date_move_already_used on a second attempt."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is ' + pm.response.code, function () { pm.expect(pm.response.code).to.be.oneOf([200,201,202]); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "6. Payoff quote",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/plans/{{planId}}/payoff-quote",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "plans",
+                "{{planId}}",
+                "payoff-quote"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is ' + pm.response.code, function () { pm.expect(pm.response.code).to.be.oneOf([200,201,202]); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "7. Pay off early",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/plans/{{planId}}/payoff",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "plans",
+                "{{planId}}",
+                "payoff"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is ' + pm.response.code, function () { pm.expect(pm.response.code).to.be.oneOf([200,201,202]); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "8. Record a 60 EUR partner refund",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/plans/{{planId}}/adjustments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "plans",
+                "{{planId}}",
+                "adjustments"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"refund\",\n  \"amount\": {\n    \"value\": 6000,\n    \"currency\": \"EUR\"\n  },\n  \"reason\": \"Item not moved\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is ' + pm.response.code, function () { pm.expect(pm.response.code).to.be.oneOf([200,201,202]); });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
